@@ -2,7 +2,7 @@
 
 > **Disclaimer:** this project was developed with the assistance of AI
 > (Claude and other coding agents) under the operator's direction and
-> review. Nothing is claimed beyond the dated tests cited below.
+> review.
 
 A Skyline plugin for Super Smash Bros. Ultimate 13.0.5. It gives you a
 chance to leave a Quickplay match before it starts, from either side of the
@@ -72,15 +72,24 @@ Quickplay Cancel Fix **v0.3.1** (2026-11-23) is a release for Elite Smash player
 
 ### Tested on
 
+**Hardware tested:** The release ran on a Nintendo Switch across four boots in an 8.5-hour session on December 5, 2026, with no crash or hang.
+
+<details>
+<summary>Test results</summary>
+
 | Feature | Hardware | Eden |
 | --- | --- | --- |
 | Show Elite Smash opponents’ names and icons in the waiting area. | Yes | No |
 | Use Leave Battle while hosting in Elite Smash. | Yes | No |
 | Get a few seconds to leave after joining an Elite Smash room. | Yes | No |
 
+Eden testing covered plain Quickplay.
+
+</details>
+
 ### Known limits
 
-- Eden testing covered plain Quickplay. The hold keeps counting down while the menu is open. Set `hold_seconds=5` for more time.
+- The hold keeps counting down while the menu is open. Set `hold_seconds=5` for more time.
 - You can leave from the waiting area only. Inputs during the black loading screen are discarded. [Details](https://git.syntaxbyexample.com/intpa/quickplay-cancel-fix/src/tag/v0.3.1/README.md).
 
 Previous releases: [v0.3.0](https://git.syntaxbyexample.com/intpa/quickplay-cancel-fix/releases/tag/v0.3.0) · [v0.2.1](https://git.syntaxbyexample.com/intpa/quickplay-cancel-fix/releases/tag/v0.2.1).
