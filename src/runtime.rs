@@ -265,6 +265,13 @@ unsafe extern "C" fn pending_input(ctx: &mut InlineCtx) {
     if input_free() & 1 == 0 {
         return;
     }
+    // The waiting scene checks this separate blocker just before Plus.
+    if let Some(holder) = ptr(base() + ready_leave::INPUT_BLOCKER) {
+        let Some(state) = ptr(holder + 8) else { return };
+        if read_u32(state + 0x98) != 0 {
+            return;
+        }
+    }
     let mut predicate = PlusPredicate {
         table: base() + ready_leave::PLUS_PREDICATE as u64,
         mask: ready_leave::PLUS_MASK,
@@ -283,11 +290,14 @@ unsafe extern "C" fn pending_input(ctx: &mut InlineCtx) {
     if inhibited() & 1 != 0 {
         return;
     }
-    if port != -1 {
-        ((waiting + ready_leave::WAIT_MENU_CONTROLLER) as *mut i32).write(port);
-    } else if controller.read() == -1 {
+    // A successful controller lookup has already initialized the pad table.
+    let Some(port) = ready_leave::menu_port(controller.read(), port, |index| {
+        let pad = base() + ready_leave::PAD_RECORDS + index as u64 * ready_leave::PAD_STRIDE;
+        (read_u8(pad), read_u8(pad + ready_leave::PAD_ACTIVE))
+    }) else {
         return;
-    }
+    };
+    ((waiting + ready_leave::WAIT_MENU_CONTROLLER) as *mut i32).write(port);
     let open: extern "C" fn(u64) = game(ready_leave::OPEN_MENU.offset);
     open(waiting);
 }
@@ -335,8 +345,8 @@ unsafe extern "C" fn leave_confirmed(_: &mut InlineCtx) {
     }) {
         // Cancel the outstanding native handshake before the stock
         // PracticeScene leave validates the round state and disconnects.
-        let reset: extern "C" fn(u64, u32) = game(ready_leave::RESET_PENDING.offset);
-        reset(svc, 1);
+        let reset: extern "C" fn(u64, u32) -> u32 = game(ready_leave::RESET_PENDING.offset);
+        let _ = reset(svc, 1);
     }
 }
 
@@ -669,7 +679,7 @@ fn version_is_supported() -> bool {
 }
 
 /// Appends the install line to `events.log` and the Skyline log.
-fn report_install(report: &mut Line<320>) {
+fn report_install(report: &mut Line<640>) {
     let _ = write!(
         report,
         " heap_allocations={}",
@@ -687,7 +697,7 @@ fn report_install(report: &mut Line<320>) {
 
 #[skyline::main(name = "quickplay-cancel-fix")]
 pub fn main() {
-    let mut report = Line::<320>::new();
+    let mut report = Line::<640>::new();
     let _ = write!(
         report,
         "{} plugin=quickplay-cancel-fix/{}",
@@ -740,12 +750,20 @@ pub fn main() {
                     (&ready_leave::MENU_ROUND_GATE, pending_menu),
                     (&ready_leave::HOST_MENU_ROUND_GATE, pending_host_menu),
                 ];
-                let ready_leave_on = hold_on
-                    && ready_leave::RELIED_SITES.iter().all(|site| unsafe { usable(site) })
-                    && ready_sites.iter().all(|(site, _)| unsafe { usable(site) })
-                    && ready_sites.iter().all(|(site, callback)| unsafe { hook(site, *callback) }.1.hooked());
-                READY_LEAVE_INSTALLED.store(ready_leave_on, Ordering::Relaxed);
-                let _ = write!(report, " ready_leave={}", ready_leave_on);
+                let ready = if hold_on {
+                    ready_leave::install(
+                        &ready_sites,
+                        |site| unsafe { usable(site) },
+                        |site, callback| unsafe { hook(site, callback) }.1.hooked(),
+                    )
+                } else {
+                    Err("hold")
+                };
+                READY_LEAVE_INSTALLED.store(ready.is_ok(), Ordering::Relaxed);
+                let _ = write!(report, " ready_leave={}", ready.is_ok());
+                if let Err(site) = ready {
+                    let _ = write!(report, " ready_leave_site={site}");
+                }
                 let _ = write!(report, " hold_frames={}", if hold_on { limit } else { 0 });
                 "installed"
             } else {
