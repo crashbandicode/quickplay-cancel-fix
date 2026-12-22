@@ -9,6 +9,7 @@
 use crate::chain::{self, hook::Outcome, Entry};
 use crate::hold::{self, Gate, Tick};
 use crate::model::{self, Kind, Line, Site};
+use crate::ready_leave;
 use core::fmt::Write as _;
 use skyline::hooks::{getRegionAddress, InlineCtx, Region};
 use skyline::nn;
@@ -48,6 +49,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 static TEXT_BASE: AtomicU64 = AtomicU64::new(0);
+static READY_LEAVE_INSTALLED: AtomicBool = AtomicBool::new(false);
 
 fn tick() -> u64 {
     unsafe { nn::os::GetSystemTick() as u64 }
@@ -219,11 +221,123 @@ unsafe fn hold_frame(context: u64) {
     }
 }
 
+/// The authoritative own report is stored in the native station record on
+/// the direct transport (.168dc34), or in the local room slot (.168e030).
+unsafe fn own_reported_ready(svc: u64) -> bool {
+    let station = usize::from(own_station(svc));
+    let station_ready = station < model::STATIONS
+        && read_u32(svc + (ready_leave::SVC_STATION_STATE + station * model::STATION_STRIDE) as u64)
+            == hold::READY_STATE;
+    station_ready || own_slot(svc).is_some_and(|slot| {
+        let state = ready_leave::SVC_LOCAL_SLOT_STATE + slot * ready_leave::SVC_LOCAL_SLOT_STRIDE;
+        read_u32(svc + state as u64) == hold::READY_STATE
+    })
+}
+
+unsafe fn ready_pending(svc: u64) -> bool {
+    let mode = read_u32(base() + model::MODE as u64);
+    let ack = read_u32(svc + hold::SVC_ROUND_MASK as u64);
+    let completed = read_u8(svc + ready_leave::SVC_ROUND_COMPLETE) != 0;
+    let local_ready = model::quickplay_room(mode) && ack != 0 && !completed && own_reported_ready(svc);
+    ready_leave::ready_pending(mode, local_ready, ack, completed)
+}
+
+/// Native inline input callable used by the waiting scene. The storage
+/// address in the final member identifies the inline destructor variant.
+#[repr(C)]
+struct PlusPredicate {
+    table: u64,
+    mask: u32,
+    storage: [u8; 20],
+    inline: *mut PlusPredicate,
+}
+
+unsafe extern "C" fn pending_input(ctx: &mut InlineCtx) {
+    if !READY_LEAVE_INSTALLED.load(Ordering::Relaxed) {
+        return;
+    }
+    let svc = ctx.registers[9].x();
+    let waiting = ctx.registers[19].x();
+    if !ready_pending(svc) || read_u8(waiting + ready_leave::WAIT_PAUSE_ENABLED) == 0 {
+        return;
+    }
+    let input_free: extern "C" fn() -> u32 = game(hold::INPUT_FREE_OFFSET);
+    if input_free() & 1 == 0 {
+        return;
+    }
+    let mut predicate = PlusPredicate {
+        table: base() + ready_leave::PLUS_PREDICATE as u64,
+        mask: ready_leave::PLUS_MASK,
+        storage: [0; 20],
+        inline: core::ptr::null_mut(),
+    };
+    predicate.inline = &mut predicate;
+    let controller = (waiting + ready_leave::WAIT_CONTROLLER) as *mut i32;
+    let mut port = -1;
+    let plus: extern "C" fn(*mut i32, &mut i32, *mut PlusPredicate, u32) -> u32 =
+        game(ready_leave::QUERY_PLUS.offset);
+    if plus(controller, &mut port, &mut predicate, 0) & 1 == 0 {
+        return;
+    }
+    let inhibited: extern "C" fn() -> u32 = game(ready_leave::INPUT_INHIBIT.offset);
+    if inhibited() & 1 != 0 {
+        return;
+    }
+    if port != -1 {
+        ((waiting + ready_leave::WAIT_MENU_CONTROLLER) as *mut i32).write(port);
+    } else if controller.read() == -1 {
+        return;
+    }
+    let open: extern "C" fn(u64) = game(ready_leave::OPEN_MENU.offset);
+    open(waiting);
+}
+
+/// Keep the native command enabled through the waiting-to-pending transition.
+/// Other callers of the command renderer retain their original behavior.
+unsafe extern "C" fn pending_command(ctx: &mut InlineCtx) {
+    if READY_LEAVE_INSTALLED.load(Ordering::Relaxed)
+        && read_u64(ctx.registers[29].x() + 8) == base() + ready_leave::PENDING_COMMAND_CALLER
+        && service().is_some_and(|svc| ready_pending(svc))
+    {
+        let previously_enabled = read_u8(ctx.registers[8].x() + 88) & 1;
+        let command = ctx.registers[9].w() | u32::from(previously_enabled);
+        ctx.registers[9].set_w(command);
+    }
+}
+
+unsafe fn menu_round_pending() -> bool {
+    READY_LEAVE_INSTALLED.load(Ordering::Relaxed) && service().is_some_and(|svc| ready_pending(svc))
+}
+
+/// A joiner's menu tick requests the transition as soon as it sees the ACK.
+unsafe extern "C" fn pending_menu(ctx: &mut InlineCtx) {
+    if ctx.registers[8].w() != 0 && menu_round_pending() {
+        ctx.registers[8].set_w(0);
+    }
+}
+
+/// The owner's menu tick uses the all-READY verdict to schedule a round.
+/// An existing handshake already owns this round until it completes.
+unsafe extern "C" fn pending_host_menu(ctx: &mut InlineCtx) {
+    if ctx.registers[0].w() & 1 != 0 && menu_round_pending() {
+        ctx.registers[0].set_w(0);
+    }
+}
+
 /// PracticeScene's leave state on its first frame (`hold::LEAVE`): Leave
 /// Battle was confirmed, so a hold ends.
 unsafe extern "C" fn leave_confirmed(_: &mut InlineCtx) {
     let result = with_gate(|gate| gate.leave()).flatten();
     note(result, 0);
+
+    if let Some(svc) = service().filter(|&svc| {
+        READY_LEAVE_INSTALLED.load(Ordering::Relaxed) && ready_pending(svc)
+    }) {
+        // Cancel the outstanding native handshake before the stock
+        // PracticeScene leave validates the round state and disconnects.
+        let reset: extern "C" fn(u64, u32) = game(ready_leave::RESET_PENDING.offset);
+        reset(svc, 1);
+    }
 }
 
 /// `config.ini` beside the log: the hold (`hold::hold_from_config`); the
@@ -620,6 +734,18 @@ pub fn main() {
                     hold_on = outcome.hooked();
                 }
                 with_gate(|gate| *gate = Gate::new(if hold_on { limit } else { 0 }));
+                let ready_sites = [
+                    (&ready_leave::COMMAND_VISIBILITY, pending_command as unsafe extern "C" fn(&mut InlineCtx)),
+                    (&ready_leave::PENDING_FRAME, pending_input),
+                    (&ready_leave::MENU_ROUND_GATE, pending_menu),
+                    (&ready_leave::HOST_MENU_ROUND_GATE, pending_host_menu),
+                ];
+                let ready_leave_on = hold_on
+                    && ready_leave::RELIED_SITES.iter().all(|site| unsafe { usable(site) })
+                    && ready_sites.iter().all(|(site, _)| unsafe { usable(site) })
+                    && ready_sites.iter().all(|(site, callback)| unsafe { hook(site, *callback) }.1.hooked());
+                READY_LEAVE_INSTALLED.store(ready_leave_on, Ordering::Relaxed);
+                let _ = write!(report, " ready_leave={}", ready_leave_on);
                 let _ = write!(report, " hold_frames={}", if hold_on { limit } else { 0 });
                 "installed"
             } else {
