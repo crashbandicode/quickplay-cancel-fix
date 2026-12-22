@@ -1,10 +1,11 @@
 # R586 verification receipt
 
 Repository: intpa/quickplay-cancel-fix
-Commit: 96a77fc1e1027cc9d0144bcb6b8decde6df91d86
+Commit: 25be10d0531cad632715c1b9509e54445aa4e29f
 
-The 2026-12-22 release candidate NRO was 57,344 bytes with 4,096 bytes of BSS. SHA256 5bf178b8e17464eaebfb547a68b49276a0157c3dcd6d435e4418de8ec04de855.
-The stock control ran QCF v0.3.1 from d9399706e9dff178ddc1b15a328583ba6a75cc1b.
+The stock control used QCF v0.3.1 at `d9399706e9dff178ddc1b15a328583ba6a75cc1b`.
+
+The 2026-12-22 Skyline release NRO is 61,440 bytes with 4,096 bytes of BSS. SHA-256 `1b94849a7a5ec5aca6281a14c2164c79f48d488a7e8f290b15556eef74fcd633`.
 
 | Test | Result |
 | --- | --- |
@@ -16,13 +17,15 @@ The stock control ran QCF v0.3.1 from d9399706e9dff178ddc1b15a328583ba6a75cc1b.
 | `a_rematch_lobby_is_left_alone` | PASS |
 | `every_joined_quickplay_match_is_held_and_hosts_are_not` | PASS |
 | `acknowledgement_keeps_pause_available_until_round_completion` | PASS |
+| `unmapped_press_clears_the_previous_menu_port` | PASS |
+| `unmapped_press_cannot_take_over_an_active_pad` | PASS |
 
-The Base-11 stock control recorded local READY and a pending round acknowledgment. After the peer guest powered off, Plus left Pause closed while the acknowledgment persisted. The private Auto-LAN round manager later cleared the acknowledgment.
+Base-11 recorded local READY and a pending round acknowledgment. After the peer powered off, Plus left Pause closed while the acknowledgment persisted. The private Auto-LAN manager later cleared the acknowledgment.
 
-Candidate-20 opened the stock Leave Battle confirmation in the same pending-round window. No retained the room. Yes reached and consumed the native leave result. The peer observed ordinary native withdrawal and advanced at least 60 more guest frames.
+Candidate-24 opened the stock confirmation during the acknowledged pending round. No retained the room and Plus reopened Pause. Yes reached the native leave result, which the stock waiting scene consumed. The peer observed native member and acknowledgment withdrawal and advanced at least 60 more guest frames. Both native openings used a mapped port. The review verified the unmapped rules against retail and in host tests. A live unmapped opening remains unobserved.
 
-Regression-22 verified first-match cancel, opponent-name eligibility and the native joiner hold. The private Auto-LAN detector classified the played sessions as playback. Regression-23 qualified both stock Rematch prompts and Yes inputs, then verified a distinct next battle and advancing frames on both seats.
+Regression-25 verified first-match cancel, native Pause during the joiner hold, opponent-name eligibility, continuing peer search, and the full hold before the next match. Both seats reached the stock Rematch prompt, accepted Yes, and advanced into a distinct next battle.
 
-The masking and decode review verified both recorded native choices. The masked before-and-after MP4 is 114,892 bytes, SHA256 c67ae3f1d748d9b6e4d3894223bc7111a2778ad6ef46b1b434d61f564487b079. [Open the reviewed MP4](../../docs/media/r586-ready-leave-before-after.mp4)
+Both Eden seats used Bridge, muted audio and GDB off. The privacy-masked MP4 decoded 24 frames per native confirmation choice at 8 fps. It is 116,770 bytes, SHA-256 `e26702a04fa2ae503615f07bd25ca831da2ad4cf1aad5706f59d2d5e6930db8e`. [Open the reviewed MP4](../../docs/media/r586-ready-leave-before-after.mp4)
 
-The persistent SSC service case and physical checkout require their own run receipts.
+The private Auto-LAN take produced no online detector end counters. The persistent SSC service case, alternate PracticeScene confirmation route and online detector end-frame comparison remain for the service and hardware rows.
