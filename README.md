@@ -41,6 +41,8 @@ How it does this, and what it changes in the game:
 
 ## Current release
 
+**v0.3.2** (2026-12-29) is the current release. Maintenance release: rebuilt with a repaired Switch toolchain. It fixes a memory error that could cause crashes; nothing else changed. It behaves as v0.3.1, described below. Tested in Eden, not yet on a Switch. [Download](https://git.syntaxbyexample.com/intpa/quickplay-cancel-fix/releases/tag/v0.3.2)
+
 Quickplay Cancel Fix **v0.3.1** (2026-11-23) is a release for Elite Smash players who want to identify opponents and leave before a match starts.
 
 ### What you need
@@ -55,7 +57,7 @@ Quickplay Cancel Fix **v0.3.1** (2026-11-23) is a release for Elite Smash player
 
 ### Install
 
-1. Download [libquickplay_cancel_fix.nro](https://git.syntaxbyexample.com/intpa/quickplay-cancel-fix/releases/tag/v0.3.1). Close Smash.
+1. Download [libquickplay_cancel_fix.nro](https://git.syntaxbyexample.com/intpa/quickplay-cancel-fix/releases/tag/v0.3.2). Close Smash.
 2. Copy it to `sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libquickplay_cancel_fix.nro`. The two GIFs, `manifest.json` and `SHA256SUMS.txt` stay on your computer.
 3. For a five-second hold, set `hold_seconds=5` in `sd:/ultimate/quickplay-cancel-fix/config.ini`. Without the file, the hold lasts three seconds.
 
